@@ -1,0 +1,6 @@
+{
+  "name": "Moses Media",
+  "description": "Personal, offline, ad-free local music and video player for Android.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
