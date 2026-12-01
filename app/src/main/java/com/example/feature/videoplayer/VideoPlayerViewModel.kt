@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.media3.common.Player
 import com.example.core.model.VideoItem
 import com.example.data.local.SettingsPersistenceContract
+import com.example.media.session.MosesPlaybackHolder
 import com.example.media.video.VideoPlaybackContract
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -28,6 +29,10 @@ class VideoPlayerViewModel(
 
   private val supportedSpeeds = listOf(0.5f, 1.0f, 1.25f, 1.5f, 2.0f)
   private var resumeLastPosition: Boolean = true
+  private var autoFullscreenVideo: Boolean = false
+  private var videoQueue: List<VideoItem> = emptyList()
+  private var currentQueueIndex: Int = -1
+  private var activeVideoSessionKey: String? = null
 
   init {
     videoPlayer?.let { engine ->
@@ -40,7 +45,7 @@ class VideoPlayerViewModel(
               durationMillis =
                 if (state.durationMillis > 0L) state.durationMillis else ui.durationMillis,
               playbackSpeed = state.playbackSpeed,
-              errorMessage = state.errorMessage,
+              errorMessage = engine.engineState.value.errorMessage,
             )
           }
         }
@@ -51,19 +56,51 @@ class VideoPlayerViewModel(
       viewModelScope.launch {
         repo.settingsFlow.collect { settings ->
           resumeLastPosition = settings.resumeLastPosition
+          autoFullscreenVideo = settings.autoFullscreenVideo
+          MosesPlaybackHolder.backgroundPlaybackEnabled = settings.backgroundPlaybackEnabled
         }
       }
     }
   }
 
+  fun openVideoQueue(videos: List<VideoItem>, selectedVideo: VideoItem) {
+    if (videos.isNotEmpty()) {
+      videoQueue = videos
+      currentQueueIndex = videos.indexOfFirst { it.id == selectedVideo.id }.coerceAtLeast(0)
+    }
+    openVideo(selectedVideo)
+  }
+
   fun openVideo(video: VideoItem) {
+    val sessionKey = "${video.id}|${video.contentUri}"
+    val isSameActiveVideo =
+      activeVideoSessionKey == sessionKey &&
+        _uiState.value.video?.id == video.id &&
+        (videoPlayer == null ||
+          MosesPlaybackHolder.activeMediaType.value == com.example.core.model.MediaType.VIDEO)
+    if (isSameActiveVideo) {
+      // Preserve position & state without restarting playback on fullscreen / rotation changes.
+      return
+    }
+    activeVideoSessionKey = sessionKey
+    MosesPlaybackHolder.setActiveMediaType(com.example.core.model.MediaType.VIDEO)
+
     persistCurrentVideoPosition()
+    if (videoQueue.isEmpty()) {
+      videoQueue = listOf(video)
+      currentQueueIndex = 0
+    } else {
+      val idx = videoQueue.indexOfFirst { it.id == video.id }
+      if (idx >= 0) currentQueueIndex = idx
+    }
+
     _uiState.update {
       it.copy(
         video = video,
         durationMillis = video.durationMillis,
         positionMillis = 0L,
         isPlaying = true,
+        isFullscreen = autoFullscreenVideo,
         showControls = true,
         errorMessage = null,
       )
@@ -141,6 +178,40 @@ class VideoPlayerViewModel(
     }
   }
 
+  fun skipToNextVideo(): Boolean {
+    if (videoQueue.isEmpty() || currentQueueIndex >= videoQueue.lastIndex) return false
+    val nextVideo = videoQueue[++currentQueueIndex]
+    forceSwitchVideo(nextVideo)
+    return true
+  }
+
+  fun skipToPreviousVideo(): Boolean {
+    if (_uiState.value.positionMillis > 3_000L || videoQueue.isEmpty() || currentQueueIndex <= 0) {
+      seekTo(0L)
+      return true
+    }
+    val prevVideo = videoQueue[--currentQueueIndex]
+    forceSwitchVideo(prevVideo)
+    return true
+  }
+
+  private fun forceSwitchVideo(target: VideoItem) {
+    persistCurrentVideoPosition()
+    activeVideoSessionKey = "${target.id}|${target.contentUri}"
+    MosesPlaybackHolder.setActiveMediaType(com.example.core.model.MediaType.VIDEO)
+    _uiState.update {
+      it.copy(
+        video = target,
+        durationMillis = target.durationMillis,
+        positionMillis = 0L,
+        isPlaying = true,
+        showControls = true,
+        errorMessage = null,
+      )
+    }
+    videoPlayer?.playVideo(target, 0L)
+  }
+
   fun cyclePlaybackSpeed() {
     val current = _uiState.value.playbackSpeed
     val currentIndex = supportedSpeeds.indexOfFirst { it == current }.coerceAtLeast(0)
@@ -153,7 +224,7 @@ class VideoPlayerViewModel(
   }
 
   fun toggleFullscreen() {
-    _uiState.update { it.copy(isFullscreen = !it.isFullscreen) }
+    _uiState.update { it.copy(isFullscreen = !it.isFullscreen, showControls = true) }
   }
 
   fun exitFullscreen() {
@@ -172,6 +243,14 @@ class VideoPlayerViewModel(
 
   fun toggleControlsVisibility() {
     _uiState.update { it.copy(showControls = !it.showControls) }
+  }
+
+  fun hideControls() {
+    _uiState.update { it.copy(showControls = false) }
+  }
+
+  fun showControls() {
+    _uiState.update { it.copy(showControls = true) }
   }
 
   fun dismissError() {

@@ -1,5 +1,10 @@
 package com.example.navigation
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -11,10 +16,14 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.PlaylistPlay
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
@@ -39,7 +48,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -49,6 +60,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavDestination.Companion.hasRoute
@@ -72,6 +84,7 @@ import com.example.feature.home.HomeScreen
 import com.example.feature.home.HomeViewModel
 import com.example.feature.music.MusicScreen
 import com.example.feature.music.MusicViewModel
+import com.example.feature.player.PlayerBackgroundSheet
 import com.example.feature.player.PlayerScreen
 import com.example.feature.player.PlayerViewModel
 import com.example.feature.playlists.PlaylistDetailScreen
@@ -84,6 +97,8 @@ import com.example.feature.videoplayer.VideoPlayerScreen
 import com.example.feature.videoplayer.VideoPlayerViewModel
 import com.example.feature.videos.VideosScreen
 import com.example.feature.videos.VideosViewModel
+import com.example.ui.theme.LocalLiquidGlassStyle
+import com.example.ui.theme.MosesGlassAmbientLayer
 
 private data class TopLevelNavItem(
   val route: MosesDestination,
@@ -157,6 +172,10 @@ fun MosesMediaApp(
   val resolvedPlayerViewModel = playerViewModel ?: viewModel(factory = resolvedFactory)
   val resolvedVideoPlayerViewModel = videoPlayerViewModel ?: viewModel(factory = resolvedFactory)
 
+  var hasAskedNotificationPermission by remember { mutableStateOf(false) }
+  val notificationPermissionLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { _ -> }
+
   LaunchedEffect(Unit) {
     if (MediaPermissionHelper.hasPermission(context, MediaPermissionType.AUDIO)) {
       resolvedMusicViewModel.updatePermissionStatus(MediaPermissionStatus.Granted)
@@ -175,10 +194,49 @@ fun MosesMediaApp(
     currentDestination?.hasRoute<MosesDestination.VideoPlayerRoute>() == true
 
   val playerState by resolvedPlayerViewModel.uiState.collectAsStateWithLifecycle()
+  val videoPlayerState by resolvedVideoPlayerViewModel.uiState.collectAsStateWithLifecycle()
   val settingsState by resolvedSettingsViewModel.uiState.collectAsStateWithLifecycle()
   val musicState by resolvedMusicViewModel.uiState.collectAsStateWithLifecycle()
   val videosState by resolvedVideosViewModel.uiState.collectAsStateWithLifecycle()
   val playlistsState by resolvedPlaylistsViewModel.uiState.collectAsStateWithLifecycle()
+
+  LaunchedEffect(
+    videoPlayerState.video?.id,
+    videoPlayerState.positionMillis,
+    videoPlayerState.durationMillis,
+    videoPlayerState.isPlaying,
+    playerState.mediaType,
+  ) {
+    val activeVid = videoPlayerState.video
+    if (activeVid != null && playerState.mediaType == MediaType.VIDEO) {
+      resolvedPlayerViewModel.syncVideoPlaybackState(
+        activeVid,
+        videoPlayerState.positionMillis,
+        videoPlayerState.durationMillis,
+        videoPlayerState.isPlaying,
+      )
+    }
+  }
+
+  var showBackgroundSheet by remember { mutableStateOf(false) }
+
+  LaunchedEffect(playerState.isPlaying) {
+    if (
+      playerState.isPlaying &&
+        !hasAskedNotificationPermission &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+    ) {
+      hasAskedNotificationPermission = true
+      val granted =
+        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+          PackageManager.PERMISSION_GRANTED
+      if (!granted) {
+        runCatching {
+          notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+      }
+    }
+  }
 
   LaunchedEffect(musicState.allTracks.size, musicState.hasScannedOnce) {
     if (musicState.hasScannedOnce) {
@@ -228,6 +286,10 @@ fun MosesMediaApp(
   BoxWithConstraints(modifier = modifier.fillMaxSize().background(backgroundBrush)) {
     val useNavigationRail = maxWidth >= 600.dp
 
+    if (!isVideoPlayerScreen) {
+      MosesGlassAmbientLayer(modifier = Modifier.fillMaxSize())
+    }
+
     Row(modifier = Modifier.fillMaxSize()) {
       if (useNavigationRail && !isFullPlayerScreen) {
         MosesNavigationRail(
@@ -251,7 +313,15 @@ fun MosesMediaApp(
                   albumArtUri = playerState.albumArtUri,
                   isPlaying = playerState.isPlaying,
                   progress = playerState.progressFraction,
-                  onTogglePlayPause = resolvedPlayerViewModel::togglePlayPause,
+                  mediaType = playerState.mediaType,
+                  onTogglePlayPause = {
+                    if (playerState.mediaType == MediaType.VIDEO) {
+                      resolvedVideoPlayerViewModel.togglePlayPause()
+                      resolvedPlayerViewModel.togglePlayPause()
+                    } else {
+                      resolvedPlayerViewModel.togglePlayPause()
+                    }
+                  },
                   onOpenPlayer = {
                     navController.navigate(MosesDestination.PlayerRoute) { launchSingleTop = true }
                   },
@@ -279,9 +349,27 @@ fun MosesMediaApp(
             videoPlayerViewModel = resolvedVideoPlayerViewModel,
             settingsState = settingsState,
             settingsViewModel = resolvedSettingsViewModel,
+            onOpenBackgroundSheet = { showBackgroundSheet = true },
           )
         }
       }
+    }
+
+    if (showBackgroundSheet) {
+      PlayerBackgroundSheet(
+        currentConfig = settingsState.playerBackground,
+        currentArtworkUri = playerState.albumArtUri,
+        sampleTitle = if (playerState.hasActiveMedia) playerState.title else "Moses Media",
+        sampleArtist = if (playerState.hasActiveMedia) playerState.artist else "Offline Audio & Video",
+        onApply = { config ->
+          resolvedSettingsViewModel.setPlayerBackground(config)
+          showBackgroundSheet = false
+        },
+        onRestoreDefault = {
+          resolvedSettingsViewModel.restoreDefaultPlayerBackground()
+        },
+        onDismiss = { showBackgroundSheet = false },
+      )
     }
   }
 }
@@ -313,39 +401,47 @@ private fun MosesBottomNavigationBar(
   isSelected: (TopLevelNavItem) -> Boolean,
   onItemClick: (MosesDestination) -> Unit,
 ) {
-  NavigationBar(
-    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-    windowInsets = WindowInsets.navigationBars,
-    tonalElevation = 4.dp,
-  ) {
-    topLevelNavItems.forEach { item ->
-      val selected = isSelected(item)
-      NavigationBarItem(
-        selected = selected,
-        onClick = { onItemClick(item.route) },
-        modifier = Modifier.testTag(item.testTag),
-        icon = {
-          Icon(
-            imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
-            contentDescription = stringResource(item.labelRes),
-          )
-        },
-        label = {
-          Text(
-            text = stringResource(item.labelRes),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-          )
-        },
-        colors =
-          NavigationBarItemDefaults.colors(
-            selectedIconColor = MaterialTheme.colorScheme.primary,
-            selectedTextColor = MaterialTheme.colorScheme.primary,
-            indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-          ),
-      )
+  val glass = LocalLiquidGlassStyle.current
+  Column {
+    if (glass.enabled) {
+      Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(glass.borderBrush))
+    }
+    NavigationBar(
+      containerColor =
+        if (glass.enabled) glass.panelBaseColor.copy(alpha = (glass.panelAlpha + 0.14f).coerceAtMost(0.88f))
+        else MaterialTheme.colorScheme.surfaceContainerLow,
+      windowInsets = WindowInsets.navigationBars,
+      tonalElevation = if (glass.enabled) 0.dp else 4.dp,
+    ) {
+      topLevelNavItems.forEach { item ->
+        val selected = isSelected(item)
+        NavigationBarItem(
+          selected = selected,
+          onClick = { onItemClick(item.route) },
+          modifier = Modifier.testTag(item.testTag),
+          icon = {
+            Icon(
+              imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
+              contentDescription = stringResource(item.labelRes),
+            )
+          },
+          label = {
+            Text(
+              text = stringResource(item.labelRes),
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          },
+          colors =
+            NavigationBarItemDefaults.colors(
+              selectedIconColor = MaterialTheme.colorScheme.primary,
+              selectedTextColor = MaterialTheme.colorScheme.primary,
+              indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+              unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+              unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            ),
+        )
+      }
     }
   }
 }
@@ -355,37 +451,45 @@ private fun MosesNavigationRail(
   isSelected: (TopLevelNavItem) -> Boolean,
   onItemClick: (MosesDestination) -> Unit,
 ) {
-  NavigationRail(
-    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-  ) {
-    topLevelNavItems.forEach { item ->
-      val selected = isSelected(item)
-      NavigationRailItem(
-        selected = selected,
-        onClick = { onItemClick(item.route) },
-        modifier = Modifier.testTag(item.testTag),
-        icon = {
-          Icon(
-            imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
-            contentDescription = stringResource(item.labelRes),
-          )
-        },
-        label = {
-          Text(
-            text = stringResource(item.labelRes),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-          )
-        },
-        colors =
-          NavigationRailItemDefaults.colors(
-            selectedIconColor = MaterialTheme.colorScheme.primary,
-            selectedTextColor = MaterialTheme.colorScheme.primary,
-            indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-          ),
-      )
+  val glass = LocalLiquidGlassStyle.current
+  Row {
+    NavigationRail(
+      containerColor =
+        if (glass.enabled) glass.panelBaseColor.copy(alpha = (glass.panelAlpha + 0.14f).coerceAtMost(0.88f))
+        else MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+      topLevelNavItems.forEach { item ->
+        val selected = isSelected(item)
+        NavigationRailItem(
+          selected = selected,
+          onClick = { onItemClick(item.route) },
+          modifier = Modifier.testTag(item.testTag),
+          icon = {
+            Icon(
+              imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
+              contentDescription = stringResource(item.labelRes),
+            )
+          },
+          label = {
+            Text(
+              text = stringResource(item.labelRes),
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          },
+          colors =
+            NavigationRailItemDefaults.colors(
+              selectedIconColor = MaterialTheme.colorScheme.primary,
+              selectedTextColor = MaterialTheme.colorScheme.primary,
+              indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+              unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+              unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            ),
+        )
+      }
+    }
+    if (glass.enabled) {
+      Box(modifier = Modifier.fillMaxHeight().width(1.dp).background(glass.borderBrush))
     }
   }
 }
@@ -402,14 +506,20 @@ private fun MosesNavHost(
   videoPlayerViewModel: VideoPlayerViewModel,
   settingsState: SettingsUiState,
   settingsViewModel: SettingsViewModel,
+  onOpenBackgroundSheet: () -> Unit,
 ) {
   val playerState by playerViewModel.uiState.collectAsStateWithLifecycle()
   val musicState by musicViewModel.uiState.collectAsStateWithLifecycle()
+  val videosState by videosViewModel.uiState.collectAsStateWithLifecycle()
   val playlistsState by playlistsViewModel.uiState.collectAsStateWithLifecycle()
 
   val openVideoPlayer: (VideoItem) -> Unit = { video ->
     playerViewModel.pauseIfPlaying()
     homeViewModel.recordPlayedVideo(video)
+    playerViewModel.loadVideoItem(video)
+    val queue =
+      if (videosState.allVideos.any { it.id == video.id }) videosState.allVideos else listOf(video)
+    videoPlayerViewModel.openVideoQueue(queue, video)
     navController.navigate(
       MosesDestination.VideoPlayerRoute(
         videoId = video.id,
@@ -445,15 +555,18 @@ private fun MosesNavHost(
         onNavigateToSettings = { onNavigateTopLevel(MosesDestination.SettingsRoute) },
         onRecentItemClick = { recent ->
           if (recent.mediaType == MediaType.VIDEO) {
-            openVideoPlayer(
-              VideoItem(
-                id = recent.id,
-                title = recent.title,
-                durationMillis = recent.durationMillis,
-                resolution = recent.resolution,
-                contentUri = recent.contentUri,
-              )
-            )
+            val matchedVideo =
+              videosState.allVideos.firstOrNull { it.id == recent.id }
+                ?: VideoItem(
+                  id = recent.id,
+                  title = recent.title,
+                  durationMillis = recent.durationMillis,
+                  resolution = recent.resolution,
+                  contentUri = recent.contentUri,
+                  thumbnailUri = recent.artworkUri ?: recent.contentUri.ifBlank { null },
+                  artistOrChannel = recent.artistOrChannel,
+                )
+            openVideoPlayer(matchedVideo)
           } else {
             val matchingTrack = musicState.allTracks.firstOrNull { it.id == recent.id }
             if (matchingTrack != null) {
@@ -560,13 +673,40 @@ private fun MosesNavHost(
           fadeOut(animationSpec = tween(180))
       },
     ) {
+      val isVideoActive = playerState.mediaType == MediaType.VIDEO
       PlayerScreen(
         uiState = playerState,
         onNavigateBack = { navController.popBackStack() },
-        onTogglePlayPause = playerViewModel::togglePlayPause,
-        onSeekTo = playerViewModel::seekTo,
-        onPrevious = playerViewModel::skipToPrevious,
-        onNext = playerViewModel::skipToNext,
+        onTogglePlayPause = {
+          if (isVideoActive) {
+            videoPlayerViewModel.togglePlayPause()
+            playerViewModel.togglePlayPause()
+          } else {
+            playerViewModel.togglePlayPause()
+          }
+        },
+        onSeekTo = { pos ->
+          if (isVideoActive) {
+            videoPlayerViewModel.seekTo(pos)
+            playerViewModel.seekTo(pos)
+          } else {
+            playerViewModel.seekTo(pos)
+          }
+        },
+        onPrevious = {
+          if (isVideoActive) {
+            videoPlayerViewModel.skipToPreviousVideo()
+          } else {
+            playerViewModel.skipToPrevious()
+          }
+        },
+        onNext = {
+          if (isVideoActive) {
+            videoPlayerViewModel.skipToNextVideo()
+          } else {
+            playerViewModel.skipToNext()
+          }
+        },
         onToggleShuffle = playerViewModel::toggleShuffle,
         onCycleRepeat = playerViewModel::cycleRepeatMode,
         onBrowseMusic = {
@@ -579,6 +719,39 @@ private fun MosesNavHost(
           navController.popBackStack()
           onNavigateTopLevel(MosesDestination.VideosRoute)
         },
+        backgroundConfig = settingsState.playerBackground,
+        onCustomizeBackground = onOpenBackgroundSheet,
+        onRewind10 = {
+          if (isVideoActive) {
+            videoPlayerViewModel.rewind10Seconds()
+          } else {
+            playerViewModel.seekBy(-10_000L)
+          }
+        },
+        onForward10 = {
+          if (isVideoActive) {
+            videoPlayerViewModel.forward10Seconds()
+          } else {
+            playerViewModel.seekBy(10_000L)
+          }
+        },
+        onWatchVideo =
+          if (isVideoActive && playerState.hasActiveMedia) {
+            {
+              val activeVid =
+                videosState.allVideos.firstOrNull { it.id == playerState.mediaId }
+                  ?: VideoItem(
+                    id = playerState.mediaId ?: 0L,
+                    title = playerState.title,
+                    durationMillis = playerState.durationMillis,
+                    resolution = playerState.album,
+                    contentUri = playerState.albumArtUri ?: "",
+                    thumbnailUri = playerState.albumArtUri,
+                    artistOrChannel = playerState.artist,
+                  )
+              openVideoPlayer(activeVid)
+            }
+          } else null,
       )
     }
 
@@ -587,19 +760,24 @@ private fun MosesNavHost(
       exitTransition = { fadeOut(animationSpec = tween(180)) },
     ) { backStackEntry ->
       val route = backStackEntry.toRoute<MosesDestination.VideoPlayerRoute>()
+      val matchedVideo = videosState.allVideos.firstOrNull { it.id == route.videoId }
       VideoPlayerScreen(
         video =
-          VideoItem(
-            id = route.videoId,
-            title = route.title,
-            durationMillis = route.durationMillis,
-            resolution = route.resolution,
-            sizeBytes = route.sizeBytes,
-            contentUri = route.contentUri,
-            thumbnailUri = route.contentUri,
-          ),
+          matchedVideo
+            ?: VideoItem(
+              id = route.videoId,
+              title = route.title,
+              durationMillis = route.durationMillis,
+              resolution = route.resolution,
+              sizeBytes = route.sizeBytes,
+              contentUri = route.contentUri,
+              thumbnailUri = route.contentUri.ifBlank { null },
+            ),
         onNavigateBack = { navController.popBackStack() },
         viewModel = videoPlayerViewModel,
+        onSyncPlayback = { vid, pos, dur, playing ->
+          playerViewModel.syncVideoPlaybackState(vid, pos, dur, playing)
+        },
       )
     }
 
@@ -610,6 +788,13 @@ private fun MosesNavHost(
         onResumeLastPositionChanged = settingsViewModel::setResumeLastPosition,
         onGaplessPlaybackChanged = settingsViewModel::setGaplessPlayback,
         onNavigateBack = { onNavigateTopLevel(MosesDestination.HomeRoute) },
+        onVisualStyleSelected = settingsViewModel::setVisualStyle,
+        onGlassTransparencyChanged = settingsViewModel::setGlassTransparency,
+        onGlassBlurLevelSelected = settingsViewModel::setGlassBlurLevel,
+        onGlassAccentSelected = settingsViewModel::setGlassAccent,
+        onOpenBackgroundCustomizer = onOpenBackgroundSheet,
+        onBackgroundPlaybackChanged = settingsViewModel::setBackgroundPlaybackEnabled,
+        onAutoFullscreenVideoChanged = settingsViewModel::setAutoFullscreenVideo,
       )
     }
   }

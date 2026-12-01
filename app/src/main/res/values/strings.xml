@@ -87,4 +87,16 @@
     <string name="playlists_create_and_add">Create New Playlist</string>
     <string name="playlists_no_songs_available">Scan your Music library first to add local songs to this playlist.</string>
     <string name="action_done">Done</string>
+    <string name="action_apply">Apply</string>
+    <string name="action_restore_default">Restore Default</string>
+    <string name="cd_customize_background">Customize player background</string>
+    <string name="cd_watch_video">Open full video player</string>
+    <string name="player_bg_title">Player Background</string>
+    <string name="player_bg_preview">Live Preview</string>
+    <string name="player_bg_pick_gallery">Pick From Gallery</string>
+    <string name="player_bg_use_artwork">Use Current Media Artwork</string>
+    <string name="settings_appearance_title">Appearance &amp; Liquid Glass</string>
+    <string name="settings_player_bg_title">Now Playing Background</string>
+    <string name="settings_player_bg_subtitle">Customize colors, gradients, artwork, or photos</string>
+    <string name="video_open_fullscreen">Watch in Video Player</string>
 </resources>

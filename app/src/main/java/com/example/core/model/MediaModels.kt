@@ -26,6 +26,7 @@ data class VideoItem(
   val sizeBytes: Long = 0L,
   val contentUri: String = "",
   val thumbnailUri: String? = null,
+  val artistOrChannel: String = "",
 )
 
 data class PlaylistSummary(
@@ -47,6 +48,8 @@ data class RecentMediaItem(
   val playedAtEpochMillis: Long,
   val contentUri: String = "",
   val resolution: String = "",
+  val artworkUri: String? = null,
+  val artistOrChannel: String = "",
 )
 
 enum class MusicSortOption(val label: String) {
@@ -67,6 +70,40 @@ enum class ThemeMode(val label: String) {
   LIGHT("Light"),
   SYSTEM("System"),
 }
+
+enum class VisualThemeStyle(val label: String) {
+  DEFAULT("Default"),
+  LIQUID_GLASS("Liquid Glass"),
+}
+
+enum class GlassBlurLevel(val label: String, val blurDp: Int) {
+  NONE("Off", 0),
+  SUBTLE("Subtle", 14),
+  STRONG("Strong", 28),
+}
+
+enum class GlassAccentColor(val label: String, val argbHex: Long) {
+  VIOLET("Violet", 0xFF9D6BFF),
+  CYAN("Cyan", 0xFF38BDF8),
+  ROSE("Rose", 0xFFF472B6),
+  EMERALD("Emerald", 0xFF34D399),
+  AMBER("Amber", 0xFFFBBF24),
+}
+
+enum class PlayerBackgroundType(val label: String) {
+  DEFAULT("Default"),
+  SOLID_COLOR("Solid Colors"),
+  GRADIENT("Gradients"),
+  PRESET_IMAGE("Preset Art"),
+  GALLERY_IMAGE("Gallery Photo"),
+  MEDIA_ARTWORK("Current Artwork"),
+}
+
+data class PlayerBackgroundConfig(
+  val type: PlayerBackgroundType = PlayerBackgroundType.DEFAULT,
+  val presetId: String = "default",
+  val galleryUri: String? = null,
+)
 
 enum class RepeatMode(val label: String) {
   OFF("Off"),

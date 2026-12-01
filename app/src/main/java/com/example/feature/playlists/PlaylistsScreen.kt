@@ -58,6 +58,7 @@ import com.example.R
 import com.example.core.components.EmptyLibraryState
 import com.example.core.components.MosesTopBar
 import com.example.core.model.PlaylistSummary
+import com.example.ui.theme.MosesAdaptiveSurface
 
 @Composable
 fun PlaylistsScreen(
@@ -188,15 +189,16 @@ private fun PlaylistRowCard(
 ) {
   var menuExpanded by remember { mutableStateOf(false) }
 
-  Surface(
+  MosesAdaptiveSurface(
     onClick = onClick,
     modifier =
       Modifier.fillMaxWidth()
         .minimumInteractiveComponentSize()
         .testTag("playlist_card_${playlist.id}"),
     shape = RoundedCornerShape(18.dp),
-    color = MaterialTheme.colorScheme.surfaceContainer,
-    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
+    defaultColor = MaterialTheme.colorScheme.surfaceContainer,
+    defaultBorder = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
+    defaultElevation = 1.dp,
   ) {
     Row(
       modifier = Modifier.padding(start = 14.dp, top = 12.dp, bottom = 12.dp, end = 4.dp),

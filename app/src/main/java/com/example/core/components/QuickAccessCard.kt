@@ -16,7 +16,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
@@ -29,6 +28,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.ui.theme.LocalLiquidGlassStyle
+import com.example.ui.theme.MosesAdaptiveSurface
 
 @Composable
 fun QuickAccessCard(
@@ -40,23 +41,28 @@ fun QuickAccessCard(
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  Surface(
+  val glass = LocalLiquidGlassStyle.current
+  MosesAdaptiveSurface(
     onClick = onClick,
     modifier = modifier.fillMaxWidth().minimumInteractiveComponentSize().testTag(testTag),
     shape = RoundedCornerShape(20.dp),
-    color = MaterialTheme.colorScheme.surfaceContainer,
-    tonalElevation = 2.dp,
-    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)),
+    defaultColor = MaterialTheme.colorScheme.surfaceContainer,
+    defaultBorder = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)),
+    defaultElevation = 2.dp,
   ) {
     Box(
       modifier =
         Modifier.background(
             Brush.linearGradient(
               colors =
-                listOf(
-                  accentColor.copy(alpha = 0.14f),
-                  MaterialTheme.colorScheme.surfaceContainer,
-                )
+                if (glass.enabled) {
+                  listOf(accentColor.copy(alpha = 0.18f), Color.Transparent)
+                } else {
+                  listOf(
+                    accentColor.copy(alpha = 0.14f),
+                    MaterialTheme.colorScheme.surfaceContainer,
+                  )
+                }
             )
           )
           .padding(16.dp)

@@ -102,6 +102,8 @@ class MediaStoreDiscoveryRepository(
           MediaStore.Video.Media.WIDTH,
           MediaStore.Video.Media.HEIGHT,
           MediaStore.Video.Media.SIZE,
+          MediaStore.Video.Media.ARTIST,
+          MediaStore.Video.Media.BUCKET_DISPLAY_NAME,
         )
       val selection = "${MediaStore.Video.Media.DURATION} > 0"
       val sortOrder = "${MediaStore.Video.Media.TITLE} ASC"
@@ -123,6 +125,8 @@ class MediaStoreDiscoveryRepository(
             val widthIdx = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.WIDTH)
             val heightIdx = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.HEIGHT)
             val sizeIdx = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.SIZE)
+            val artistIdx = cursor.getColumnIndex(MediaStore.Video.Media.ARTIST)
+            val bucketIdx = cursor.getColumnIndex(MediaStore.Video.Media.BUCKET_DISPLAY_NAME)
 
             while (cursor.moveToNext()) {
               val id = cursor.getLong(idIdx)
@@ -132,11 +136,22 @@ class MediaStoreDiscoveryRepository(
               val width = cursor.getInt(widthIdx)
               val height = cursor.getInt(heightIdx)
               val size = cursor.getLong(sizeIdx)
+              val rawArtist =
+                if (artistIdx >= 0) cursor.getString(artistIdx)?.trim().orEmpty() else ""
+              val rawBucket =
+                if (bucketIdx >= 0) cursor.getString(bucketIdx)?.trim().orEmpty() else ""
 
               val contentUri =
                 ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, id)
                   .toString()
               val resolution = if (width > 0 && height > 0) "${width}x${height}" else ""
+              val artistOrChannel =
+                when {
+                  rawArtist.isNotBlank() && rawArtist != "<unknown>" -> rawArtist
+                  rawBucket.isNotBlank() -> rawBucket
+                  resolution.isNotBlank() -> "Local Video • $resolution"
+                  else -> "Local Video"
+                }
 
               videos.add(
                 VideoItem(
@@ -147,6 +162,7 @@ class MediaStoreDiscoveryRepository(
                   sizeBytes = size.coerceAtLeast(0L),
                   contentUri = contentUri,
                   thumbnailUri = contentUri,
+                  artistOrChannel = artistOrChannel,
                 )
               )
             }

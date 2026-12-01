@@ -37,6 +37,8 @@ import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Replay10
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -51,7 +53,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -77,7 +81,9 @@ import androidx.media3.ui.PlayerView
 import com.example.R
 import com.example.core.model.VideoItem
 import com.example.core.model.formatDuration
+import com.example.media.session.MosesPlaybackHolder
 import java.util.Locale
+import kotlinx.coroutines.delay
 
 @OptIn(UnstableApi::class)
 @Composable
@@ -86,27 +92,54 @@ fun VideoPlayerScreen(
   onNavigateBack: () -> Unit,
   viewModel: VideoPlayerViewModel,
   modifier: Modifier = Modifier,
+  onSyncPlayback: ((VideoItem, Long, Long, Boolean) -> Unit)? = null,
 ) {
   val context = LocalContext.current
   val lifecycleOwner = LocalLifecycleOwner.current
   val isInspection = LocalInspectionMode.current
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+  var interactionTick by remember { mutableIntStateOf(0) }
 
   LaunchedEffect(video.id, video.contentUri) {
     viewModel.openVideo(video)
   }
 
-  DisposableEffect(lifecycleOwner) {
+  val activeVideo = uiState.video ?: video
+  LaunchedEffect(
+    activeVideo.id,
+    uiState.positionMillis,
+    uiState.durationMillis,
+    uiState.isPlaying,
+  ) {
+    onSyncPlayback?.invoke(
+      activeVideo,
+      uiState.positionMillis,
+      uiState.durationMillis,
+      uiState.isPlaying,
+    )
+  }
+
+  LaunchedEffect(uiState.showControls, uiState.isPlaying, interactionTick) {
+    if (uiState.showControls && uiState.isPlaying) {
+      delay(CONTROLS_AUTO_HIDE_DELAY_MS)
+      viewModel.hideControls()
+    }
+  }
+
+  val activity = remember(context) { context.findActivity() }
+  DisposableEffect(lifecycleOwner, activity) {
     val observer = LifecycleEventObserver { _, event ->
-      if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
-        viewModel.pause()
+      if (event == Lifecycle.Event.ON_STOP) {
+        val changingConfig = activity?.isChangingConfigurations == true
+        if (!changingConfig && !MosesPlaybackHolder.backgroundPlaybackEnabled) {
+          viewModel.pause()
+        }
       }
     }
     lifecycleOwner.lifecycle.addObserver(observer)
     onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
   }
 
-  val activity = remember(context) { context.findActivity() }
   DisposableEffect(uiState.isFullscreen, activity) {
     if (activity != null) {
       val window = activity.window
@@ -122,7 +155,7 @@ fun VideoPlayerScreen(
       }
     }
     onDispose {
-      if (activity != null && uiState.isFullscreen) {
+      if (activity != null && uiState.isFullscreen && !activity.isChangingConfigurations) {
         activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         WindowCompat.getInsetsController(activity.window, activity.window.decorView)
           .show(WindowInsetsCompat.Type.systemBars())
@@ -133,6 +166,7 @@ fun VideoPlayerScreen(
   BackHandler {
     if (uiState.isFullscreen) {
       viewModel.exitFullscreen()
+      interactionTick++
     } else {
       viewModel.pause()
       onNavigateBack()
@@ -141,7 +175,11 @@ fun VideoPlayerScreen(
 
   val playerInstance: Player? = viewModel.exoPlayer
   val activeTitle = uiState.video?.title ?: video.title
-  val activeResolution = uiState.video?.resolution ?: video.resolution
+  val activeSubtitle =
+    listOfNotNull(
+      uiState.video?.artistOrChannel?.takeIf { it.isNotBlank() },
+      uiState.video?.resolution?.takeIf { it.isNotBlank() },
+    ).joinToString(" • ")
 
   Box(
     modifier = modifier.fillMaxSize().background(Color.Black).testTag("video_player_screen"),
@@ -152,7 +190,10 @@ fun VideoPlayerScreen(
           .clickable(
             interactionSource = remember { MutableInteractionSource() },
             indication = null,
-            onClick = viewModel::toggleControlsVisibility,
+            onClick = {
+              viewModel.toggleControlsVisibility()
+              interactionTick++
+            },
           )
     ) {
       if (!isInspection && playerInstance != null) {
@@ -257,18 +298,23 @@ fun VideoPlayerScreen(
               overflow = TextOverflow.Ellipsis,
               modifier = Modifier.testTag("video_player_title"),
             )
-            if (activeResolution.isNotBlank()) {
+            if (activeSubtitle.isNotBlank()) {
               Text(
-                text = activeResolution,
+                text = activeSubtitle,
                 style = MaterialTheme.typography.labelSmall,
-                color = Color.White.copy(alpha = 0.75f),
+                color = Color.White.copy(alpha = 0.78f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
               )
             }
           }
 
           FilterChip(
             selected = uiState.playbackSpeed != 1.0f,
-            onClick = viewModel::cyclePlaybackSpeed,
+            onClick = {
+              viewModel.cyclePlaybackSpeed()
+              interactionTick++
+            },
             modifier = Modifier.testTag("video_speed_chip"),
             label = {
               Text(
@@ -284,7 +330,10 @@ fun VideoPlayerScreen(
           )
 
           IconButton(
-            onClick = viewModel::toggleResizeMode,
+            onClick = {
+              viewModel.toggleResizeMode()
+              interactionTick++
+            },
             modifier = Modifier.minimumInteractiveComponentSize().testTag("video_resize_btn"),
           ) {
             Icon(
@@ -298,23 +347,44 @@ fun VideoPlayerScreen(
         // Center Transport Controls
         Row(
           modifier = Modifier.align(Alignment.Center),
-          horizontalArrangement = Arrangement.spacedBy(24.dp),
+          horizontalArrangement = Arrangement.spacedBy(14.dp),
           verticalAlignment = Alignment.CenterVertically,
         ) {
           IconButton(
-            onClick = viewModel::rewind10Seconds,
-            modifier = Modifier.size(56.dp).testTag("video_rewind_btn"),
+            onClick = {
+              viewModel.skipToPreviousVideo()
+              interactionTick++
+            },
+            modifier = Modifier.minimumInteractiveComponentSize().testTag("video_prev_btn"),
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.SkipPrevious,
+              contentDescription = stringResource(R.string.cd_previous),
+              tint = Color.White,
+              modifier = Modifier.size(30.dp),
+            )
+          }
+
+          IconButton(
+            onClick = {
+              viewModel.rewind10Seconds()
+              interactionTick++
+            },
+            modifier = Modifier.size(54.dp).testTag("video_rewind_btn"),
           ) {
             Icon(
               imageVector = Icons.Rounded.Replay10,
               contentDescription = stringResource(R.string.cd_rewind_10),
               tint = Color.White,
-              modifier = Modifier.size(34.dp),
+              modifier = Modifier.size(32.dp),
             )
           }
 
           Surface(
-            onClick = viewModel::togglePlayPause,
+            onClick = {
+              viewModel.togglePlayPause()
+              interactionTick++
+            },
             modifier = Modifier.size(68.dp).testTag("video_play_pause_btn"),
             shape = CircleShape,
             color = MaterialTheme.colorScheme.primary,
@@ -331,14 +401,32 @@ fun VideoPlayerScreen(
           }
 
           IconButton(
-            onClick = viewModel::forward10Seconds,
-            modifier = Modifier.size(56.dp).testTag("video_forward_btn"),
+            onClick = {
+              viewModel.forward10Seconds()
+              interactionTick++
+            },
+            modifier = Modifier.size(54.dp).testTag("video_forward_btn"),
           ) {
             Icon(
               imageVector = Icons.Rounded.Forward10,
               contentDescription = stringResource(R.string.cd_forward_10),
               tint = Color.White,
-              modifier = Modifier.size(34.dp),
+              modifier = Modifier.size(32.dp),
+            )
+          }
+
+          IconButton(
+            onClick = {
+              viewModel.skipToNextVideo()
+              interactionTick++
+            },
+            modifier = Modifier.minimumInteractiveComponentSize().testTag("video_next_btn"),
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.SkipNext,
+              contentDescription = stringResource(R.string.cd_next),
+              tint = Color.White,
+              modifier = Modifier.size(30.dp),
             )
           }
         }
@@ -370,6 +458,7 @@ fun VideoPlayerScreen(
             value = uiState.progressFraction,
             onValueChange = { fraction ->
               viewModel.seekTo((fraction * uiState.durationMillis).toLong())
+              interactionTick++
             },
             modifier = Modifier.fillMaxWidth().testTag("video_seek_slider"),
             colors =
@@ -392,7 +481,10 @@ fun VideoPlayerScreen(
               color = Color.White,
             )
             IconButton(
-              onClick = viewModel::toggleFullscreen,
+              onClick = {
+                viewModel.toggleFullscreen()
+                interactionTick++
+              },
               modifier = Modifier.minimumInteractiveComponentSize().testTag("video_fullscreen_btn"),
             ) {
               Icon(
@@ -409,6 +501,8 @@ fun VideoPlayerScreen(
     }
   }
 }
+
+private const val CONTROLS_AUTO_HIDE_DELAY_MS = 3_500L
 
 private tailrec fun Context.findActivity(): Activity? =
   when (this) {

@@ -44,6 +44,7 @@ import com.example.R
 import com.example.core.model.AudioTrack
 import com.example.core.model.VideoItem
 import com.example.core.model.formatDuration
+import com.example.ui.theme.MosesAdaptiveSurface
 
 @Composable
 fun AudioTrackRow(
@@ -54,13 +55,14 @@ fun AudioTrackRow(
   onAddToPlaylist: (() -> Unit)? = null,
   onRemoveFromPlaylist: (() -> Unit)? = null,
 ) {
-  Surface(
+  MosesAdaptiveSurface(
     onClick = onTrackClick,
     modifier =
       modifier.fillMaxWidth().minimumInteractiveComponentSize().testTag("audio_track_${track.id}"),
     shape = RoundedCornerShape(16.dp),
-    color = MaterialTheme.colorScheme.surfaceContainer,
-    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
+    defaultColor = MaterialTheme.colorScheme.surfaceContainer,
+    defaultBorder = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
+    defaultElevation = 1.dp,
   ) {
     Row(
       modifier = Modifier.padding(start = 12.dp, top = 10.dp, bottom = 10.dp, end = 4.dp),
@@ -166,13 +168,14 @@ fun VideoGridCard(
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  Surface(
+  MosesAdaptiveSurface(
     onClick = onClick,
     modifier =
       modifier.fillMaxWidth().minimumInteractiveComponentSize().testTag("video_card_${video.id}"),
     shape = RoundedCornerShape(18.dp),
-    color = MaterialTheme.colorScheme.surfaceContainer,
-    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
+    defaultColor = MaterialTheme.colorScheme.surfaceContainer,
+    defaultBorder = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
+    defaultElevation = 2.dp,
   ) {
     Column {
       Box(
@@ -195,12 +198,12 @@ fun VideoGridCard(
           tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
           modifier = Modifier.size(36.dp),
         )
-        if (!video.thumbnailUri.isNullOrBlank()) {
+        val thumbUri = video.thumbnailUri ?: video.contentUri.ifBlank { null }
+        if (!thumbUri.isNullOrBlank()) {
           AsyncImage(
-            model = video.thumbnailUri,
+            model = thumbUri,
             contentDescription = null,
             contentScale = ContentScale.Crop,
-            error = painterResource(id = R.drawable.img_hero_banner),
             modifier = Modifier.fillMaxSize(),
           )
         }
@@ -231,13 +234,16 @@ fun VideoGridCard(
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
         )
-        if (video.resolution.isNotBlank()) {
+        val meta =
+          video.artistOrChannel.ifBlank { video.resolution }
+        if (meta.isNotBlank()) {
           Spacer(modifier = Modifier.height(2.dp))
           Text(
-            text = video.resolution,
+            text = meta,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
           )
         }
       }

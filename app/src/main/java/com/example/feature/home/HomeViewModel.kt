@@ -40,21 +40,27 @@ class HomeViewModel : ViewModel() {
         mediaType = MediaType.AUDIO,
         playedAtEpochMillis = System.currentTimeMillis(),
         contentUri = track.contentUri,
+        artworkUri = track.albumArtUri,
+        artistOrChannel = track.artist,
       )
     prependRecent(entry)
   }
 
   fun recordPlayedVideo(video: VideoItem) {
+    val channelLabel =
+      video.artistOrChannel.ifBlank { video.resolution.ifBlank { "Local Video" } }
     val entry =
       RecentMediaItem(
         id = video.id,
         title = video.title,
-        subtitle = video.resolution.ifBlank { "Local Video" },
+        subtitle = channelLabel,
         durationMillis = video.durationMillis,
         mediaType = MediaType.VIDEO,
         playedAtEpochMillis = System.currentTimeMillis(),
         contentUri = video.contentUri,
         resolution = video.resolution,
+        artworkUri = video.thumbnailUri ?: video.contentUri,
+        artistOrChannel = channelLabel,
       )
     prependRecent(entry)
   }

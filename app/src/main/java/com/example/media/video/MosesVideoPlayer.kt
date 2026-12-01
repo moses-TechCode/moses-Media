@@ -1,14 +1,16 @@
 package com.example.media.video
 
 import android.content.Context
-import androidx.media3.common.AudioAttributes
+import android.net.Uri
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
-import androidx.media3.exoplayer.ExoPlayer
+import com.example.core.model.MediaType
 import com.example.core.model.VideoItem
+import com.example.media.artwork.MediaArtworkLoader
+import com.example.media.session.MosesPlaybackHolder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -32,22 +34,25 @@ class MosesVideoPlayer(
   private val _engineState = MutableStateFlow(VideoEngineState())
   override val engineState: StateFlow<VideoEngineState> = _engineState.asStateFlow()
 
-  private var exoPlayer: ExoPlayer? = null
+  private var attachedPlayer: Player? = null
   private var progressJob: Job? = null
+  private var artworkJob: Job? = null
   private var loadedUri: String? = null
 
   override val player: Player?
-    get() = exoPlayer
+    get() = MosesPlaybackHolder.peekPlayer() ?: attachedPlayer
 
   private val playerListener =
     object : Player.Listener {
       override fun onIsPlayingChanged(isPlaying: Boolean) {
+        if (MosesPlaybackHolder.activeMediaType.value != MediaType.VIDEO) return
         _engineState.update { it.copy(isPlaying = isPlaying) }
         if (isPlaying) startProgressLoop() else stopProgressLoop()
       }
 
       override fun onPlaybackStateChanged(playbackState: Int) {
-        val activePlayer = exoPlayer ?: return
+        if (MosesPlaybackHolder.activeMediaType.value != MediaType.VIDEO) return
+        val activePlayer = player ?: return
         val duration = activePlayer.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: 0L
         _engineState.update {
           it.copy(
@@ -59,6 +64,7 @@ class MosesVideoPlayer(
       }
 
       override fun onPlayerError(error: PlaybackException) {
+        if (MosesPlaybackHolder.activeMediaType.value != MediaType.VIDEO) return
         _engineState.update {
           it.copy(
             isPlaying = false,
@@ -69,22 +75,15 @@ class MosesVideoPlayer(
       }
     }
 
-  private fun ensurePlayer(): ExoPlayer {
-    exoPlayer?.let { return it }
-    val audioAttributes =
-      AudioAttributes.Builder()
-        .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
-        .setUsage(C.USAGE_MEDIA)
-        .build()
-
-    return ExoPlayer.Builder(appContext)
-      .setAudioAttributes(audioAttributes, true)
-      .setHandleAudioBecomingNoisy(true)
-      .build()
-      .also { created ->
-        created.addListener(playerListener)
-        exoPlayer = created
-      }
+  private fun ensureSharedPlayer(): Player {
+    MosesPlaybackHolder.startPlaybackService(appContext)
+    val shared = MosesPlaybackHolder.getOrCreatePlayer(appContext)
+    if (attachedPlayer !== shared) {
+      attachedPlayer?.removeListener(playerListener)
+      shared.addListener(playerListener)
+      attachedPlayer = shared
+    }
+    return shared
   }
 
   override fun playVideo(video: VideoItem, startPositionMillis: Long) {
@@ -101,19 +100,36 @@ class MosesVideoPlayer(
     }
 
     val clampedStart = startPositionMillis.coerceAtLeast(0L)
-    val activePlayer = ensurePlayer()
-    if (loadedUri == video.contentUri && activePlayer.playbackState != Player.STATE_IDLE) {
+    val wasAlreadyVideoMode = MosesPlaybackHolder.activeMediaType.value == MediaType.VIDEO
+    MosesPlaybackHolder.setActiveMediaType(MediaType.VIDEO)
+    val activePlayer = ensureSharedPlayer()
+
+    if (
+      wasAlreadyVideoMode &&
+        loadedUri == video.contentUri &&
+        activePlayer.playbackState != Player.STATE_IDLE &&
+        activePlayer.currentMediaItem?.mediaId == video.id.toString()
+    ) {
       if (activePlayer.playbackState == Player.STATE_ENDED) {
         activePlayer.seekTo(clampedStart)
       } else if (clampedStart > 0L && activePlayer.currentPosition < 1_000L) {
         activePlayer.seekTo(clampedStart)
       }
-      activePlayer.play()
+      if (!activePlayer.isPlaying) {
+        activePlayer.play()
+      }
       return
     }
 
     loadedUri = video.contentUri
-    val metadata = MediaMetadata.Builder().setTitle(video.title).build()
+    val artistLabel =
+      video.artistOrChannel.ifBlank { video.resolution.ifBlank { "Local Video" } }
+    val metadata =
+      MediaMetadata.Builder()
+        .setTitle(video.title)
+        .setArtist(artistLabel)
+        .setArtworkUri((video.thumbnailUri ?: video.contentUri).let(Uri::parse))
+        .build()
     val mediaItem =
       MediaItem.Builder()
         .setMediaId(video.id.toString())
@@ -135,10 +151,35 @@ class MosesVideoPlayer(
     activePlayer.setPlaybackSpeed(_engineState.value.playbackSpeed)
     activePlayer.prepare()
     activePlayer.play()
+    injectVideoArtwork(video)
+  }
+
+  private fun injectVideoArtwork(video: VideoItem) {
+    artworkJob?.cancel()
+    artworkJob =
+      mainScope.launch {
+        val artworkBytes =
+          MediaArtworkLoader.loadArtworkBytes(
+            context = appContext,
+            uriString = video.thumbnailUri ?: video.contentUri,
+            isVideo = true,
+          ) ?: return@launch
+        val activePlayer = player ?: return@launch
+        if (MosesPlaybackHolder.activeMediaType.value != MediaType.VIDEO) return@launch
+        if (activePlayer.mediaItemCount == 0) return@launch
+        val current = activePlayer.getMediaItemAt(0)
+        if (current.mediaId != video.id.toString()) return@launch
+        val updatedMeta =
+          current.mediaMetadata
+            .buildUpon()
+            .setArtworkData(artworkBytes, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
+            .build()
+        activePlayer.replaceMediaItem(0, current.buildUpon().setMediaMetadata(updatedMeta).build())
+      }
   }
 
   override fun togglePlayPause() {
-    val activePlayer = exoPlayer ?: return
+    val activePlayer = player ?: return
     if (activePlayer.isPlaying) {
       activePlayer.pause()
     } else {
@@ -150,11 +191,11 @@ class MosesVideoPlayer(
   }
 
   override fun pause() {
-    exoPlayer?.pause()
+    player?.pause()
   }
 
   override fun seekTo(positionMillis: Long) {
-    val activePlayer = exoPlayer ?: return
+    val activePlayer = player ?: return
     val duration =
       activePlayer.duration.takeIf { it != C.TIME_UNSET && it > 0L }
         ?: _engineState.value.durationMillis
@@ -164,13 +205,13 @@ class MosesVideoPlayer(
   }
 
   override fun seekBy(deltaMillis: Long) {
-    val activePlayer = exoPlayer ?: return
+    val activePlayer = player ?: return
     seekTo(activePlayer.currentPosition + deltaMillis)
   }
 
   override fun setPlaybackSpeed(speed: Float) {
     val normalized = speed.coerceIn(0.5f, 2.0f)
-    exoPlayer?.setPlaybackSpeed(normalized)
+    player?.setPlaybackSpeed(normalized)
     _engineState.update { it.copy(playbackSpeed = normalized) }
   }
 
@@ -183,8 +224,12 @@ class MosesVideoPlayer(
     progressJob =
       mainScope.launch {
         while (isActive) {
-          val activePlayer = exoPlayer
-          if (activePlayer != null && activePlayer.isPlaying) {
+          val activePlayer = player
+          if (
+            activePlayer != null &&
+              activePlayer.isPlaying &&
+              MosesPlaybackHolder.activeMediaType.value == MediaType.VIDEO
+          ) {
             val duration = activePlayer.duration.takeIf { it != C.TIME_UNSET && it > 0L }
             _engineState.update { state ->
               state.copy(
@@ -205,9 +250,9 @@ class MosesVideoPlayer(
 
   override fun release() {
     stopProgressLoop()
-    exoPlayer?.removeListener(playerListener)
-    exoPlayer?.release()
-    exoPlayer = null
+    artworkJob?.cancel()
+    attachedPlayer?.removeListener(playerListener)
+    attachedPlayer = null
     loadedUri = null
     mainScope.cancel()
   }

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -19,7 +20,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
@@ -28,12 +28,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.core.model.MediaType
+import com.example.ui.theme.MosesAdaptiveSurface
 
 @Composable
 fun MiniPlayerBar(
@@ -45,15 +46,16 @@ fun MiniPlayerBar(
   onTogglePlayPause: () -> Unit,
   onOpenPlayer: () -> Unit,
   modifier: Modifier = Modifier,
+  mediaType: MediaType = MediaType.AUDIO,
 ) {
-  Surface(
+  MosesAdaptiveSurface(
     onClick = onOpenPlayer,
     modifier =
       modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).testTag("mini_player_bar"),
     shape = RoundedCornerShape(18.dp),
-    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-    tonalElevation = 4.dp,
-    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)),
+    defaultColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+    defaultBorder = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)),
+    defaultElevation = 4.dp,
   ) {
     Column {
       Row(
@@ -69,7 +71,8 @@ fun MiniPlayerBar(
           contentAlignment = Alignment.Center,
         ) {
           Icon(
-            imageVector = Icons.Rounded.MusicNote,
+            imageVector =
+              if (mediaType == MediaType.VIDEO) Icons.Rounded.Movie else Icons.Rounded.MusicNote,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.primary,
             modifier = Modifier.size(20.dp),
@@ -79,7 +82,6 @@ fun MiniPlayerBar(
               model = albumArtUri,
               contentDescription = null,
               contentScale = ContentScale.Crop,
-              error = painterResource(id = R.drawable.img_album_placeholder),
               modifier = Modifier.fillMaxSize(),
             )
           }

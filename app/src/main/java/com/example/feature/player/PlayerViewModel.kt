@@ -8,6 +8,7 @@ import com.example.core.model.RepeatMode
 import com.example.core.model.VideoItem
 import com.example.data.local.SettingsPersistenceContract
 import com.example.media.audio.AudioPlaybackContract
+import com.example.media.session.MosesPlaybackHolder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -65,6 +66,7 @@ class PlayerViewModel(
       viewModelScope.launch {
         repo.settingsFlow.collect { settings ->
           resumeLastPosition = settings.resumeLastPosition
+          MosesPlaybackHolder.backgroundPlaybackEnabled = settings.backgroundPlaybackEnabled
           audioPlayer?.setGaplessPlaybackEnabled(settings.gaplessPlayback)
         }
       }
@@ -74,6 +76,7 @@ class PlayerViewModel(
   fun playAudioQueue(tracks: List<AudioTrack>, selectedTrack: AudioTrack) {
     if (tracks.isEmpty()) return
     persistCurrentAudioPosition()
+    MosesPlaybackHolder.setActiveMediaType(MediaType.AUDIO)
 
     val startIndex = tracks.indexOfFirst { it.id == selectedTrack.id }.coerceAtLeast(0)
     audioQueue = tracks
@@ -127,18 +130,43 @@ class PlayerViewModel(
 
   fun loadVideoItem(video: VideoItem) {
     persistCurrentAudioPosition()
+    val channelOrArtist =
+      video.artistOrChannel.ifBlank { video.resolution.ifBlank { "Local Video" } }
     _uiState.update {
       it.copy(
         mediaId = video.id,
         title = video.title,
-        artist = video.resolution.ifBlank { "Local Video" },
-        album = "",
-        albumArtUri = video.thumbnailUri,
+        artist = channelOrArtist,
+        album = video.resolution,
+        albumArtUri = video.thumbnailUri ?: video.contentUri.ifBlank { null },
         mediaType = MediaType.VIDEO,
         isPlaying = true,
         positionMillis = 0L,
         durationMillis = video.durationMillis,
         errorMessage = null,
+      )
+    }
+  }
+
+  fun syncVideoPlaybackState(
+    video: VideoItem,
+    positionMillis: Long,
+    durationMillis: Long,
+    isPlaying: Boolean,
+  ) {
+    val channelOrArtist =
+      video.artistOrChannel.ifBlank { video.resolution.ifBlank { "Local Video" } }
+    _uiState.update {
+      it.copy(
+        mediaId = video.id,
+        title = video.title,
+        artist = channelOrArtist,
+        album = video.resolution,
+        albumArtUri = video.thumbnailUri ?: video.contentUri.ifBlank { null },
+        mediaType = MediaType.VIDEO,
+        isPlaying = isPlaying,
+        positionMillis = positionMillis.coerceAtLeast(0L),
+        durationMillis = if (durationMillis > 0L) durationMillis else video.durationMillis,
       )
     }
   }
@@ -174,6 +202,15 @@ class PlayerViewModel(
       audioPlayer.seekTo(clamped)
     } else {
       _uiState.update { it.copy(positionMillis = clamped) }
+    }
+  }
+
+  fun seekBy(deltaMillis: Long) {
+    if (!_uiState.value.hasActiveMedia) return
+    if (audioPlayer != null && _uiState.value.mediaType == MediaType.AUDIO) {
+      audioPlayer.seekBy(deltaMillis)
+    } else {
+      seekTo(_uiState.value.positionMillis + deltaMillis)
     }
   }
 

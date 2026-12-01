@@ -8,10 +8,15 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
+import com.example.core.model.GlassAccentColor
+import com.example.core.model.GlassBlurLevel
+import com.example.core.model.VisualThemeStyle
 
 private val MosesDarkColorScheme =
   darkColorScheme(
@@ -76,9 +81,16 @@ private val MosesLightColorScheme =
 fun MosesMediaTheme(
   darkTheme: Boolean = true,
   dynamicColor: Boolean = false,
+  visualStyle: VisualThemeStyle = VisualThemeStyle.DEFAULT,
+  glassTransparency: Float = 0.24f,
+  glassBlurLevel: GlassBlurLevel = GlassBlurLevel.SUBTLE,
+  glassAccent: GlassAccentColor = GlassAccentColor.VIOLET,
   content: @Composable () -> Unit,
 ) {
-  val colorScheme =
+  val accentColor = Color(glassAccent.argbHex)
+  val isLiquidGlass = visualStyle == VisualThemeStyle.LIQUID_GLASS
+
+  val baseColorScheme =
     when {
       dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
         val context = LocalContext.current
@@ -87,6 +99,29 @@ fun MosesMediaTheme(
       darkTheme -> MosesDarkColorScheme
       else -> MosesLightColorScheme
     }
+
+  val colorScheme =
+    if (isLiquidGlass) {
+      baseColorScheme.copy(
+        primary = accentColor,
+        primaryContainer =
+          if (darkTheme) accentColor.copy(alpha = 0.26f)
+          else accentColor.copy(alpha = 0.16f),
+        onPrimaryContainer =
+          if (darkTheme) TextPrimaryDark else TextPrimaryLight,
+      )
+    } else {
+      baseColorScheme
+    }
+
+  val liquidGlassStyle =
+    LiquidGlassStyle(
+      enabled = isLiquidGlass,
+      transparency = glassTransparency,
+      blurLevel = glassBlurLevel,
+      accentColor = accentColor,
+      isDark = darkTheme,
+    )
 
   val view = LocalView.current
   if (!view.isInEditMode) {
@@ -99,10 +134,12 @@ fun MosesMediaTheme(
     }
   }
 
-  MaterialTheme(
-    colorScheme = colorScheme,
-    typography = MosesTypography,
-    shapes = MosesShapes,
-    content = content,
-  )
+  CompositionLocalProvider(LocalLiquidGlassStyle provides liquidGlassStyle) {
+    MaterialTheme(
+      colorScheme = colorScheme,
+      typography = MosesTypography,
+      shapes = MosesShapes,
+      content = content,
+    )
+  }
 }

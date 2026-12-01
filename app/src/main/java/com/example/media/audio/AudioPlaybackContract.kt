@@ -25,6 +25,8 @@ interface AudioPlaybackContract {
 
   fun seekTo(positionMillis: Long)
 
+  fun seekBy(deltaMillis: Long)
+
   fun skipToNext()
 
   fun skipToPrevious()

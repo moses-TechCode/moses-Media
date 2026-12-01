@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -22,20 +23,22 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
 import com.example.R
 import com.example.core.model.MediaType
 import com.example.core.model.RecentMediaItem
+import com.example.ui.theme.MosesAdaptiveSurface
 
 @Composable
 fun RecentMediaCard(
@@ -43,13 +46,14 @@ fun RecentMediaCard(
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  Surface(
+  MosesAdaptiveSurface(
     onClick = onClick,
     modifier =
       modifier.fillMaxWidth().minimumInteractiveComponentSize().testTag("recent_item_${item.id}"),
     shape = RoundedCornerShape(16.dp),
-    color = MaterialTheme.colorScheme.surfaceContainer,
-    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+    defaultColor = MaterialTheme.colorScheme.surfaceContainer,
+    defaultBorder = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+    defaultElevation = 1.dp,
   ) {
     Row(
       modifier = Modifier.padding(12.dp),
@@ -71,6 +75,15 @@ fun RecentMediaCard(
           tint = MaterialTheme.colorScheme.primary,
           modifier = Modifier.size(24.dp),
         )
+        val thumb = item.artworkUri ?: item.contentUri.takeIf { item.mediaType == MediaType.VIDEO }
+        if (!thumb.isNullOrBlank()) {
+          AsyncImage(
+            model = thumb,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+          )
+        }
       }
       Column(modifier = Modifier.weight(1f)) {
         Text(
@@ -81,7 +94,7 @@ fun RecentMediaCard(
           overflow = TextOverflow.Ellipsis,
         )
         Text(
-          text = item.subtitle,
+          text = item.artistOrChannel.ifBlank { item.subtitle },
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
           maxLines = 1,
@@ -104,11 +117,12 @@ fun RecentMediaEmptyState(
   onBrowseVideos: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  Surface(
+  MosesAdaptiveSurface(
     modifier = modifier.fillMaxWidth().testTag("recent_empty_state"),
     shape = RoundedCornerShape(20.dp),
-    color = MaterialTheme.colorScheme.surfaceContainerLow,
-    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
+    defaultColor = MaterialTheme.colorScheme.surfaceContainerLow,
+    defaultBorder = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
+    defaultElevation = 1.dp,
   ) {
     Column(
       modifier = Modifier.padding(20.dp),
