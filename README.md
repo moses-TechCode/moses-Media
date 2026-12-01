@@ -118,7 +118,7 @@ To build Moses Media locally:
 
 1. Clone the repository:
    
-   git clone https://github.com/YOUR_USERNAME/YOUR_REPOSITORY.git
+   git clone https://github.com/moses-TechCode/moses-Media.git
 
 2. Open the project in Android Studio.
 
